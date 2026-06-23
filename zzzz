@@ -1,0 +1,653 @@
+Вот готовый код. Теперь автоматический разгон полностью убран. Скорость меняется **только вручную**: при нажатии на **E** она увеличивается на 20 км/ч, а при нажатии на **R** — уменьшается на 20 км/ч (но не падает ниже нуля). Табло текущей скорости перенесено в правый нижний угол экрана.
+
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Трафик Рейсер — Ручное управление скоростью</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #050510;
+        }
+        /* Левое верхнее табло (только метры) */
+        #ui-left {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            font-size: 28px;
+            font-weight: bold;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+            pointer-events: none;
+            display: none;
+            font-family: monospace;
+        }
+        /* Новое табло скорости в правом нижнем углу */
+        #ui-speed-right {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            color: #ffaa00;
+            font-size: 36px;
+            font-weight: bold;
+            text-shadow: 0 0 15px rgba(255, 170, 0, 0.6);
+            pointer-events: none;
+            display: none;
+            font-family: monospace;
+            background: rgba(10, 10, 25, 0.6);
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: 1px solid #ffaa00;
+        }
+        .screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            text-align: center;
+            background: rgba(10, 10, 25, 0.95);
+            padding: 40px;
+            border-radius: 16px;
+            box-shadow: 0 0 30px rgba(0, 150, 255, 0.4);
+            border: 2px solid #0096ff;
+            min-width: 300px;
+            z-index: 10;
+        }
+        #gameOverScreen {
+            display: none;
+            border-color: #ff3333;
+            box-shadow: 0 0 30px rgba(255, 51, 51, 0.4);
+        }
+        #achievement {
+            position: absolute;
+            top: 15%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            background: linear-gradient(135deg, #ffe600, #ff8c00);
+            color: #000;
+            padding: 15px 35px;
+            font-size: 24px;
+            font-weight: bold;
+            border-radius: 50px;
+            box-shadow: 0 0 25px rgba(255, 230, 0, 0.8);
+            z-index: 100;
+            opacity: 0;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        #achievement.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+        }
+        .btn-container {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-top: 25px;
+        }
+        button {
+            padding: 14px 28px;
+            font-size: 18px;
+            cursor: pointer;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .btn-start {
+            background: linear-gradient(135deg, #00c6ff, #0072ff);
+        }
+        .btn-start:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(0, 198, 255, 0.6);
+        }
+        .btn-exit {
+            background: #252538;
+        }
+        .btn-exit:hover {
+            background: #353550;
+        }
+        .btn-restart {
+            background: linear-gradient(135deg, #ff416c, #ff4b2b);
+        }
+        .btn-restart:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(255, 65, 108, 0.6);
+        }
+        #controls-info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #88a;
+            font-size: 14px;
+            text-shadow: 1px 1px 2px black;
+            pointer-events: none;
+            text-align: center;
+            line-height: 1.5;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="ui-left">DISTANCE: <span id="metersUi">0</span> M</div>
+    <div id="ui-speed-right"><span id="speedUi">60</span> KM/H</div>
+    <div id="achievement">ОТМЕТКА ДОСТИГНУТА!</div>
+
+    <div id="mainMenu" class="screen">
+        <h1 style="color: #00c6ff; margin: 0 0 5px 0; font-size: 36px; letter-spacing: 2px;">TURBO RACER 3D</h1>
+        <p style="color: #779; margin-bottom: 25px;">Управляй скоростью вручную!</p>
+        <div class="btn-container">
+            <button class="btn-start" onclick="startGame()">Играть</button>
+            <button class="btn-exit" onclick="exitGame()">Выйти</button>
+        </div>
+    </div>
+
+    <div id="gameOverScreen" class="screen">
+        <h1 style="color: #ff3333; margin: 0 0 10px 0; font-size: 32px;">СТОЛКНОВЕНИЕ!</h1>
+        <p style="font-size: 20px; margin-bottom: 20px;">Вы проехали: <span id="finalScore" style="color: #00c6ff; font-weight: bold;">0</span> м</p>
+        <div class="btn-container">
+            <button class="btn-restart" onclick="resetGame()">Начать заново</button>
+            <button class="btn-exit" onclick="backToMenu()">В меню</button>
+        </div>
+    </div>
+
+    <div id="controls-info">
+        Руль: Влево/Вправо (A/D) <br>
+        Скорость: <b>E</b> (+20 км/ч) | <b>R</b> (-20 км/ч)
+    </div>
+
+    <script>
+        let scene, camera, renderer, playerCar;
+        let trafficCars = [];
+        let environmentObjects = [];
+        let totalMeters = 0; 
+        let achievementCounter = 0; 
+        let gameActive = false; 
+        let spawnTimer = null;
+        
+        const SPEED_MULTIPLIER = 0.00285;
+        let kmhSpeed = 60; // Стартовая скорость
+        let speed = kmhSpeed * SPEED_MULTIPLIER;
+        let keys = { Left: false, Right: false };
+
+        let roadTexture;
+
+        // Звук
+        let audioCtx = null;
+        let engineOsc = null;
+        let engineGain = null;
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a14);
+            scene.fog = new THREE.FogExp2(0x0a0a14, 0.015);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 3.5, 7);
+            camera.lookAt(0, 1, -3);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(10, 20, 5);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            roadTexture = createRoadTexture();
+            const roadGeo = new THREE.PlaneGeometry(12, 1000);
+            const roadMat = new THREE.MeshStandardMaterial({ map: roadTexture, roughness: 0.5 });
+            const road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.position.z = -450;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            playerCar = createCar(0x00f0ff); 
+            playerCar.position.set(0, 0, 0);
+            scene.add(playerCar);
+
+            for (let z = 0; z > -400; z -= 15) {
+                spawnEnvironment(z);
+            }
+
+            // Отслеживание нажатий для руления и изменения скорости
+            window.addEventListener('keydown', (e) => handleKeyDown(e));
+            window.addEventListener('keyup', (e) => handleKeyUp(e));
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function startEngineSound() {
+            initAudio();
+            if (engineOsc) return;
+
+            engineOsc = audioCtx.createOscillator();
+            engineGain = audioCtx.createGain();
+            
+            engineOsc.type = 'sawtooth';
+            engineOsc.frequency.setValueAtTime(40, audioCtx.currentTime);
+
+            let filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(180, audioCtx.currentTime);
+
+            engineOsc.connect(filter);
+            filter.connect(engineGain);
+            engineGain.connect(audioCtx.destination);
+            
+            engineGain.gain.setValueAtTime(0.35, audioCtx.currentTime);
+            engineOsc.start();
+        }
+
+        function updateEnginePitch() {
+            if (engineOsc && audioCtx) {
+                let pitch = 35 + (kmhSpeed * 0.9);
+                engineOsc.frequency.setTargetAtTime(pitch, audioCtx.currentTime, 0.1);
+            }
+        }
+
+        function stopEngineSound() {
+            if (engineOsc) {
+                try {
+                    engineOsc.stop();
+                    engineOsc.disconnect();
+                } catch(e) {}
+                engineOsc = null;
+            }
+        }
+
+        function playCrashSound() {
+            initAudio();
+            const now = audioCtx.currentTime;
+
+            let bassOsc = audioCtx.createOscillator();
+            let bassGain = audioCtx.createGain();
+            bassOsc.type = 'triangle';
+            bassOsc.frequency.setValueAtTime(100, now);
+            bassOsc.frequency.exponentialRampToValueAtTime(20, now + 0.4);
+            bassGain.gain.setValueAtTime(0.8, now);
+            bassGain.gain.linearRampToValueAtTime(0.01, now + 0.45);
+            
+            let bassFilter = audioCtx.createBiquadFilter();
+            bassFilter.type = 'lowpass';
+            bassFilter.frequency.setValueAtTime(150, now);
+
+            bassOsc.connect(bassFilter);
+            bassFilter.connect(bassGain);
+            bassGain.connect(audioCtx.destination);
+
+            let bufferSize = audioCtx.sampleRate * 0.5;
+            let buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            let data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+            
+            let noiseNode = audioCtx.createBufferSource();
+            noiseNode.buffer = buffer;
+            
+            let noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'bandpass';
+            noiseFilter.frequency.setValueAtTime(600, now);
+            noiseFilter.frequency.exponentialRampToValueAtTime(200, now + 0.5);
+
+            let noiseGain = audioCtx.createGain();
+            noiseGain.gain.setValueAtTime(0.5, now);
+            noiseGain.gain.linearRampToValueAtTime(0.01, now + 0.5);
+
+            noiseNode.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+
+            let metalOsc = audioCtx.createOscillator();
+            let metalGain = audioCtx.createGain();
+            metalOsc.type = 'sawtooth';
+            metalOsc.frequency.setValueAtTime(1200, now);
+            metalOsc.frequency.linearRampToValueAtTime(400, now + 0.25);
+            
+            let metalFilter = audioCtx.createBiquadFilter();
+            metalFilter.type = 'highpass';
+            metalFilter.frequency.setValueAtTime(1000, now);
+
+            metalGain.gain.setValueAtTime(0.2, now);
+            metalGain.gain.linearRampToValueAtTime(0.01, now + 0.25);
+
+            metalOsc.connect(metalFilter);
+            metalFilter.connect(metalGain);
+            metalGain.connect(audioCtx.destination);
+
+            bassOsc.start(now);
+            bassOsc.stop(now + 0.45);
+            noiseNode.start(now);
+            noiseNode.stop(now + 0.5);
+            metalOsc.start(now);
+            metalOsc.stop(now + 0.25);
+        }
+
+        function playAchievementSound() {
+            initAudio();
+            let osc = audioCtx.createOscillator();
+            let gain = audioCtx.createGain();
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); 
+            osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.12); 
+            
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        function triggerAchievement(currentMilestone) {
+            playAchievementSound();
+            let achDiv = document.getElementById('achievement');
+            achDiv.innerText = `ДОСТИГНУТО ${currentMilestone} МЕТРОВ!`;
+            achDiv.classList.add('show');
+            
+            setTimeout(() => {
+                achDiv.classList.remove('show');
+            }, 2000);
+        }
+
+        function createCar(bodyColor) {
+            const carGroup = new THREE.Group();
+            const bodyGeo = new THREE.BoxGeometry(1.4, 0.5, 2.6);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.2 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 0.4;
+            body.castShadow = true;
+            carGroup.add(body);
+
+            const cabinGeo = new THREE.BoxGeometry(1.1, 0.4, 1.3);
+            const cabinMat = new THREE.MeshStandardMaterial({ color: 0x111116, roughness: 0.1 });
+            const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+            cabin.position.set(0, 0.75, -0.1);
+            cabin.castShadow = true;
+            carGroup.add(cabin);
+
+            const spoilerWingGeo = new THREE.BoxGeometry(1.5, 0.05, 0.3);
+            const spoilerWing = new THREE.Mesh(spoilerWingGeo, bodyMat);
+            spoilerWing.position.set(0, 0.8, 1.1);
+            carGroup.add(spoilerWing);
+
+            const spoilerLegGeo = new THREE.BoxGeometry(0.1, 0.3, 0.1);
+            const legL = new THREE.Mesh(spoilerLegGeo, bodyMat);
+            legL.position.set(-0.5, 0.65, 1.1);
+            const legR = legL.clone();
+            legR.position.x = 0.5;
+            carGroup.add(legL, legR);
+
+            const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.3, 12);
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
+            wheelGeo.rotateZ(Math.PI / 2);
+
+            const wheelPositions = [
+                [-0.75, 0.32, -0.8], [0.75, 0.32, -0.8],  
+                [-0.75, 0.32, 0.8],  [0.75, 0.32, 0.8]    
+            ];
+
+            wheelPositions.forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.position.set(pos[0], pos[1], pos[2]);
+                wheel.castShadow = true;
+                carGroup.add(wheel);
+            });
+
+            return carGroup;
+        }
+
+        function createRoadTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#22222b'; 
+            ctx.fillRect(0, 0, 256, 512);
+            ctx.fillStyle = '#ffffff'; 
+            ctx.fillRect(10, 0, 6, 512);
+            ctx.fillRect(240, 0, 6, 512);
+            ctx.fillStyle = '#ffcc00';  
+            for(let i=0; i<512; i+=64) {
+                ctx.fillRect(84, i+15, 4, 34);
+                ctx.fillRect(168, i+15, 4, 34);
+            }
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(1, 40);
+            return texture;
+        }
+
+        function spawnEnvironment(zPos) {
+            const side = Math.random() > 0.5 ? 1 : -1;
+            const xPos = side * (8 + Math.random() * 5);
+
+            if (Math.random() > 0.4) {
+                const rockGeo = new THREE.DodecahedronGeometry(2 + Math.random() * 2, 0);
+                const rockMat = new THREE.MeshStandardMaterial({ color: 0x222233, roughness: 0.9 });
+                const rock = new THREE.Mesh(rockGeo, rockMat);
+                rock.position.set(xPos, -0.5, zPos);
+                rock.scale.set(1, 2 + Math.random() * 2, 1);
+                scene.add(rock);
+                environmentObjects.push(rock);
+            } else {
+                const pillar = new THREE.Group();
+                const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 4, 6);
+                const poleMat = new THREE.MeshStandardMaterial({ color: 0x444455 });
+                const pole = new THREE.Mesh(poleGeo, poleMat);
+                pole.position.y = 2;
+                pillar.add(pole);
+
+                const lightGeo = new THREE.BoxGeometry(0.8, 0.1, 0.3);
+                const lightMat = new THREE.MeshBasicMaterial({ color: 0xffaa44 });
+                const light = new THREE.Mesh(lightGeo, lightMat);
+                light.position.set(side * -0.4, 4, 0);
+                pillar.add(light);
+
+                pillar.position.set(side * 6.5, 0, zPos);
+                scene.add(pillar);
+                environmentObjects.push(pillar);
+            }
+        }
+
+        // Обработка одиночных нажатий на E и R + зажатия руля
+        function handleKeyDown(e) {
+            if (!gameActive) return;
+            
+            // Руление
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.Left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.Right = true;
+
+            // РЕГУЛИРОВКА СКОРОСТИ
+            if (e.code === 'KeyE') {
+                kmhSpeed += 20;
+                speed = kmhSpeed * SPEED_MULTIPLIER;
+            }
+            if (e.code === 'KeyR') {
+                kmhSpeed = Math.max(0, kmhSpeed - 20); // Чтобы не уходить в минус
+                speed = kmhSpeed * SPEED_MULTIPLIER;
+            }
+        }
+
+        function handleKeyUp(e) {
+            if (!gameActive) return;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.Left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.Right = false;
+        }
+
+        function spawnTraffic() {
+            if (!gameActive) return;
+
+            const colors = [0xff3333, 0x3333ff, 0xffaa00, 0xdddddd];
+            const randomColor = colors[Math.floor(Math.random() * colors.length)];
+            const trafficCar = createCar(randomColor);
+
+            const lanes = [-3.6, 0, 3.6];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+
+            trafficCar.position.set(randomLane, 0, -120);
+            trafficCar.rotation.y = Math.PI; 
+
+            scene.add(trafficCar);
+            trafficCars.push(trafficCar);
+        }
+
+        function startGame() {
+            document.getElementById('mainMenu').style.display = 'none';
+            document.getElementById('ui-left').style.display = 'block';
+            document.getElementById('ui-speed-right').style.display = 'block';
+            gameActive = true;
+            spawnTimer = setInterval(spawnTraffic, 1000);
+            startEngineSound(); 
+        }
+
+        function exitGame() {
+            window.close();
+            alert("Чтобы выйти, просто закройте вкладку вашего браузера!");
+        }
+
+        function backToMenu() {
+            document.getElementById('gameOverScreen').style.display = 'none';
+            document.getElementById('mainMenu').style.display = 'block';
+            document.getElementById('ui-left').style.display = 'none';
+            document.getElementById('ui-speed-right').style.display = 'none';
+            resetGameValues();
+        }
+
+        function gameOver() {
+            gameActive = false;
+            clearInterval(spawnTimer);
+            stopEngineSound(); 
+            playCrashSound(); 
+            document.getElementById('finalScore').innerText = Math.floor(totalMeters);
+            document.getElementById('gameOverScreen').style.display = 'block';
+        }
+
+        function resetGameValues() {
+            trafficCars.forEach(car => scene.remove(car));
+            trafficCars = [];
+            totalMeters = 0;
+            achievementCounter = 0;
+            kmhSpeed = 60; // Сброс на базовые 60 км/ч
+            speed = kmhSpeed * SPEED_MULTIPLIER;
+            playerCar.position.set(0, 0, 0);
+            playerCar.rotation.set(0, 0, 0);
+            document.getElementById('metersUi').innerText = 0;
+            document.getElementById('speedUi').innerText = kmhSpeed;
+            document.getElementById('achievement').classList.remove('show');
+            keys = { Left: false, Right: false };
+        }
+
+        function resetGame() {
+            resetGameValues();
+            document.getElementById('gameOverScreen').style.display = 'none';
+            gameActive = true;
+            spawnTimer = setInterval(spawnTraffic, 1000);
+            startEngineSound(); 
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameActive) {
+                if (keys.Left && playerCar.position.x > -4.2) playerCar.position.x -= 0.15;
+                if (keys.Right && playerCar.position.x < 4.2) playerCar.position.x += 0.15;
+
+                if (keys.Left) playerCar.rotation.z = 0.08;
+                else if (keys.Right) playerCar.rotation.z = -0.08;
+                else playerCar.rotation.z = 0;
+
+                roadTexture.offset.y -= speed * 0.1;
+
+                // Подсчет метров
+                let frameDistance = speed * 0.45;
+                totalMeters += frameDistance;
+                achievementCounter += frameDistance;
+
+                // Каждые 300 метров выдаем ачивку
+                if (achievementCounter >= 300) {
+                    let roundedMilestone = Math.floor(totalMeters / 300) * 300;
+                    triggerAchievement(roundedMilestone);
+                    achievementCounter = 0; 
+                }
+
+                // Обновление интерфейса
+                document.getElementById('speedUi').innerText = Math.floor(kmhSpeed);
+                document.getElementById('metersUi').innerText = Math.floor(totalMeters);
+                
+                updateEnginePitch();
+
+                for (let i = trafficCars.length - 1; i >= 0; i--) {
+                    // Скорость встречных машин теперь фиксирована относительно игрока (+0.08)
+                    trafficCars[i].position.z += (speed + 0.08);
+
+                    let pBox = new THREE.Box3().setFromObject(playerCar);
+                    let tBox = new THREE.Box3().setFromObject(trafficCars[i]);
+
+                    if (pBox.intersectsBox(tBox)) {
+                        gameOver();
+                    }
+
+                    if (trafficCars[i].position.z > 10) {
+                        scene.remove(trafficCars[i]);
+                        trafficCars.splice(i, 1);
+                    }
+                }
+            }
+
+            let currentSpeed = gameActive ? speed : 0.04;
+            if (!gameActive) roadTexture.offset.y -= currentSpeed * 0.1;
+
+            for (let i = environmentObjects.length - 1; i >= 0; i--) {
+                environmentObjects[i].position.z += currentSpeed * 10;
+                if (environmentObjects[i].position.z > 15) {
+                    environmentObjects[i].position.z = -350 - Math.random() * 50;
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
+
+```
